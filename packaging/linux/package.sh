@@ -274,14 +274,20 @@ if has appimage; then
       APPIMAGE_RUNTIME_SHA256=00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444 ;;
     *) echo "no pinned AppImage runtime for $ARCH; build the AppImage on x86_64 or aarch64" >&2; exit 2 ;;
   esac
-  # Usage: fetch_pinned <url> <sha256> <file>. Downloads next to <file> and moves it into place;
-  # a file already there is checked too, and one that doesn't match is removed.
+  # Usage: fetch_pinned <url> <sha256> <file>. Downloads next to <file> and moves it into place.
+  # A file already there is checked too: one with another digest is removed, one that can't be
+  # read stays. Hashed from standard input, because sha256sum marks a name with a backslash.
   fetch_pinned() {
+    local digest
     if [[ ! -f "$3" ]]; then
       curl --proto '=https' -fsSL -o "$3.download" "$1"
       mv "$3.download" "$3"
     fi
-    if [[ "$(sha256sum "$3" | cut -d' ' -f1)" != "$2" ]]; then
+    if ! digest="$(sha256sum < "$3")"; then
+      echo "$3: can't read it to check its SHA-256" >&2
+      exit 2
+    fi
+    if [[ "${digest%% *}" != "$2" ]]; then
       rm -f "$3"
       echo "$1: SHA-256 doesn't match the pinned release" >&2
       exit 2
@@ -291,7 +297,8 @@ if has appimage; then
   if [[ -z "$TOOL" ]]; then
     TOOL="$CARGO_TARGET_DIR/appimagetool-$APPIMAGETOOL_VERSION-$ARCH.AppImage"
     fetch_pinned "https://github.com/AppImage/appimagetool/releases/download/$APPIMAGETOOL_VERSION/appimagetool-$ARCH.AppImage" "$APPIMAGETOOL_SHA256" "$TOOL"
-    chmod 755 "$TOOL"
+    # A tool that is already executable may belong to another user, who alone can change its mode.
+    [[ -x "$TOOL" ]] || chmod 755 "$TOOL"
   fi
   RUNTIME="$CARGO_TARGET_DIR/appimage-runtime-$APPIMAGE_RUNTIME_VERSION-$ARCH"
   fetch_pinned "https://github.com/AppImage/type2-runtime/releases/download/$APPIMAGE_RUNTIME_VERSION/runtime-$ARCH" "$APPIMAGE_RUNTIME_SHA256" "$RUNTIME"
